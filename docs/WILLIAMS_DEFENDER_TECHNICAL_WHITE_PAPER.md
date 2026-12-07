@@ -5,7 +5,7 @@
 
 *December 2026 · Educational reconstruction*
 
-![Defender's original-style Williams title rendering](figures/title_preview.png)
+![Original-palette yellow-and-red Defender logo during Hall of Fame presentation](figures/title_preview.png)
 
 > **Scope.** This paper describes the arcade source and the mechanisms implemented in this ROM-free Python translation. It distinguishes directly source-derived behaviour from host-platform approximations. It does not claim the program runs Williams ROMs or emulates every hardware bus cycle. The 6809 and 6808 assembly references are research material, not shipped ROMs.
 
@@ -36,9 +36,24 @@ The spacecraft and enemies live in a larger wrapped horizontal domain, while the
 
 The difference between a *position* and a *display coordinate* matters tremendously: when the ship thrusts, it may be the background that moves on screen. Objects must be placed relative to the same origin or they appear to wobble, jump, or reverse unexpectedly. In the translation, integer arithmetic and explicit masking preserve wraparound semantics rather than relying on unbounded Python coordinates.
 
-![A reconstructed Defender flight scene](figures/flight_preview.png)
+![Corrected live Defender gameplay capture showing the final lives, smart bombs, scanner and terrain layout](figures/flight_preview.png)
 
 The original packed graphics and background rules also limit what 'clean' modern rendering can do. An arcade-authentic visual bug can be the intended effect of direct writes into shared memory, not a mistake that should be automatically smoothed away.
+
+
+### 3a. The ground: 256 bytes, 2,048 steps and two predecoded caches
+
+The recognizable orange mountain horizon is neither a bitmap stored for each wave nor randomly generated scenery. The original `TDATA` terrain occupies **just 256 bytes**. Each of its **2,048 bits** is a one-pixel vertical step: one bit value raises the profile and the other lowers it. Beginning at altitude `$E0` (224), the decoder follows the bitstream around the entire planet. Exactly 1,024 of those bits are set and 1,024 clear, so the loop closes at the original height. The same profile wraps continuously as Defender scrolls.
+
+`BGALT` decodes terrain heights into `ALTTBL`; the original includes two circular, predecoded drawing caches, **`TERTF0` and `TERTF1`**, so odd and even horizontal pixel alignments can be presented correctly. Each cache contains 152 records of three bytes and a duplicate sequence to permit reads across its circular boundary. This solves a specific graphics problem: the hardware framebuffer stores two horizontally adjacent pixels per byte, and shifting terrain by one pixel changes which nibble each pixel occupies. Scrolling therefore requires two alignments, not merely moving bytes sideways.
+
+`BGOUT` advances the scrolling position `BGL`, erases previous terrain pixels using saved framebuffer addresses in `STBL`, and writes the next horizon from the selected cached records. An especially ingenious 6809 optimization temporarily points the hardware **S stack register** at the terrain records, using unrolled stack pulls and stores to draw rapidly. The 6809 is effectively using the stack as a fast sequential geometry reader. The native renderer recreates the decoded terrain and appropriate pixel alignment, **not** the original processor's stack-pointer trick or cycle-exact raster access.
+
+The player's ship lives in a 16-bit circular world coordinate with five fractional bits: **32 world units per pixel**, a **2,048-pixel circumference** and ordinary 16-bit wraparound at the seam. The miniature scanner has its own coarsened terrain representation; it is not a resized screenshot. This is why the mountains, scanner and scrolling world remain spatially consistent even when the ship reverses direction.
+
+![The complete original-source-derived 2,048-step planetary terrain profile](figures/planet.png)
+
+The result is an elegant combination of **minimal terrain storage**, **bitwise height decoding**, **two prepared raster alignments** and **extremely fast direct writes**. It is one of Defender's finest examples of exploiting the exact capabilities of the 6809 and Williams framebuffer.
 
 ## 4. The Lander: target selection, kidnapping and interrupted states
 
